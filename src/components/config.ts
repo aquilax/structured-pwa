@@ -2,6 +2,7 @@ import { ApiService, magicNamespaces } from "api/api";
 import { ConfigState, ConfigService } from "config";
 import { ReplicationService } from "replication/replication";
 import { dom } from "utils";
+import { renderDeleteRecent } from "./deleteRecent";
 
 declare const __GIT_HASH__: string;
 
@@ -29,6 +30,11 @@ export const renderConfig = ({
   const $compactButton = $clone.querySelector<HTMLButtonElement>(".compact-storage");
   const $compactStatus = $clone.querySelector<HTMLSpanElement>(".compact-status");
   const $syncNowButton = $clone.querySelector<HTMLHeadElement>(".sync-now");
+  const $deleteRecentButton = $clone.querySelector<HTMLButtonElement>(".delete-recent");
+
+  $deleteRecentButton?.addEventListener("click", () => {
+    renderDeleteRecent({ api, $container });
+  });
 
   $closeButton?.addEventListener("click", (e) => {
     const card = $closeButton?.closest(".card");
