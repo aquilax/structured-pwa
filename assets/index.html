@@ -123,6 +123,19 @@
       .add-target {
         width: auto;
       }
+      .recent-item {
+        border: 1px solid #cecece;
+        margin: 0.5em 0;
+        padding: 0.5em;
+      }
+      .recent-item header {
+        align-items: baseline;
+      }
+      .recent-item pre {
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        margin: 0.5em 0;
+      }
     </style>
   </head>
   <body>
@@ -161,6 +174,7 @@
           <fieldset class="config-container"></fieldset>
           <fieldset class="ar">
             <span class="compact-status" aria-live="polite"></span>
+            <button type="button" class="button delete-recent">delete</button>
             <button type="button" class="button compact-storage">compact</button>
             <button type="submit" class="button update-record">update</button>
             <button type="button" class="button sync-now">sync now</button>
@@ -182,6 +196,18 @@
             </fieldset>
           </form>
         </details>
+      </div>
+    </template>
+
+    <template id="template-delete-recent">
+      <div class="card delete-recent">
+        <header>
+          <h2 class="heading">Delete recent items</h2>
+          <button type="button" class="button close-card" aria-label="Close">❌</button>
+        </header>
+        <p>These deletions affect this device only. Copies already synced to other devices will remain there.</p>
+        <p class="delete-status" role="status" aria-live="polite"></p>
+        <div class="recent-items"></div>
       </div>
     </template>
 

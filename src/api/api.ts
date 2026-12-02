@@ -34,9 +34,11 @@ export interface ApiService {
   getNamespaceConfigNamespaces(): Promise<string[]>;
   getLatestNamespaceConfig(namespace: Namespace): Promise<Record<string, any> | undefined>;
   add(namespace: Namespace, data: any): MessageID;
+  getLatestAdditions(): Message[];
   getAllAfter(cursor: MessageID): Message[];
   append(messages: Message[]): MessagesState;
   getAllMessages(): Message[];
+  remove(ids: MessageID[]): Promise<void>;
   compactStorage(): { removed: number; total: number };
 }
 
@@ -100,6 +102,12 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
     ]);
 
   const getAllMessages = (): Message[] => messageStorage.get().messages;
+
+  const getLatestAdditions = (): Message[] =>
+    getAllMessages()
+      .filter((message) => message.meta?.op === "ADD" && !magicNamespaces.includes(message.meta.ns))
+      .sort((a, b) => b.meta.ts - a.meta.ts || b.id.localeCompare(a.id))
+      .slice(0, 10);
 
   const compactStorage = (): { removed: number; total: number } => {
     const state = messageStorage.get();
@@ -194,12 +202,14 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
     return data.filter((record) => record?.namespace === namespace).pop();
   };
 
-  const remove = async (id: MessageID): Promise<void> => {
+  const remove = async (ids: MessageID[]): Promise<void> => {
+    if (ids.length === 0) return;
     const state = messageStorage.get();
+    const idsToRemove = new Set(ids);
     messageStorage.set({
       ...state,
-      messages: state.messages.filter((m) => m.id !== id)
-    })
+      messages: (state.messages || []).filter((m) => !idsToRemove.has(m.id)),
+    });
   };
 
   return {
@@ -210,6 +220,7 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
     getNamespaceConfigNamespaces,
     getLatestNamespaceConfig,
     add,
+    getLatestAdditions,
     getAllMessages,
     getAllAfter,
     append,

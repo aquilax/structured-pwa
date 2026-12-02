@@ -441,6 +441,7 @@
       normalizeMessageData(message.data)
     ]);
     const getAllMessages = () => messageStorage.get().messages;
+    const getLatestAdditions = () => getAllMessages().filter((message) => message.meta?.op === "ADD" && !magicNamespaces.includes(message.meta.ns)).sort((a, b) => b.meta.ts - a.meta.ts || b.id.localeCompare(a.id)).slice(0, 10);
     const compactStorage = () => {
       const state = messageStorage.get();
       const messages = state.messages || [];
@@ -516,11 +517,13 @@
       const data = await getNamespaceData(namespaceConfig);
       return data.filter((record) => record?.namespace === namespace).pop();
     };
-    const remove = async (id) => {
+    const remove = async (ids) => {
+      if (ids.length === 0) return;
       const state = messageStorage.get();
+      const idsToRemove = new Set(ids);
       messageStorage.set({
         ...state,
-        messages: state.messages.filter((m) => m.id !== id)
+        messages: (state.messages || []).filter((m) => !idsToRemove.has(m.id))
       });
     };
     return {
@@ -531,12 +534,64 @@
       getNamespaceConfigNamespaces,
       getLatestNamespaceConfig,
       add,
+      getLatestAdditions,
       getAllMessages,
       getAllAfter,
       append,
       remove,
       compactStorage
     };
+  };
+
+  // src/components/deleteRecent.ts
+  var renderDeleteRecent = ({
+    api,
+    $container
+  }) => {
+    const $template = document.getElementById("template-delete-recent");
+    const $clone = document.importNode($template.content, true);
+    const $list = $clone.querySelector(".recent-items");
+    const $status = $clone.querySelector(".delete-status");
+    const $closeButton = $clone.querySelector(".close-card");
+    $closeButton?.addEventListener("click", () => {
+      $closeButton.closest(".card")?.remove();
+    });
+    const renderItems = () => {
+      if (!$list) return;
+      const items = api.getLatestAdditions();
+      if (items.length === 0) {
+        $list.replaceChildren(dom("p", {}, "No recent additions."));
+        return;
+      }
+      $list.replaceChildren(
+        ...items.map((item) => {
+          const $deleteButton = dom("button", { type: "button", class: "delete-item" }, "delete");
+          $deleteButton.addEventListener("click", async () => {
+            if (!window.confirm("Delete this item from this device?")) {
+              return;
+            }
+            try {
+              await api.remove([item.id]);
+              if ($status) $status.textContent = "";
+              renderItems();
+            } catch (error) {
+              if ($status) {
+                $status.textContent = `Could not delete item: ${error instanceof Error ? error.message : String(error)}`;
+              }
+            }
+          });
+          return dom(
+            "article",
+            { class: "recent-item" },
+            dom("header", {}, dom("strong", {}, item.meta.ns), dom("time", {}, new Date(item.meta.ts).toLocaleString())),
+            dom("pre", {}, JSON.stringify(item.data, null, 2) ?? String(item.data)),
+            $deleteButton
+          );
+        })
+      );
+    };
+    renderItems();
+    $container.prepend($clone);
   };
 
   // src/components/config.ts
@@ -559,6 +614,10 @@
     const $compactButton = $clone.querySelector(".compact-storage");
     const $compactStatus = $clone.querySelector(".compact-status");
     const $syncNowButton = $clone.querySelector(".sync-now");
+    const $deleteRecentButton = $clone.querySelector(".delete-recent");
+    $deleteRecentButton?.addEventListener("click", () => {
+      renderDeleteRecent({ api, $container });
+    });
     $closeButton?.addEventListener("click", (e) => {
       const card = $closeButton?.closest(".card");
       if (card) {
@@ -728,7 +787,7 @@
             ...config.AutoReplication ? { checked: "checked" } : {}
           })
         ),
-        dom("em", {}, `Version: ${"10dec6b"}`),
+        dom("em", {}, `Version: ${"5c42b05"}`),
         dom("em", {}, `Last update: ${new Date(lastUpdate).toLocaleString("sv", { timeZoneName: "short" })}`)
       ].map((f) => dom("div", {}, f));
       $fieldset.replaceChildren(...fields);
