@@ -846,7 +846,7 @@
             ...config.AutoReplication ? { checked: "checked" } : {}
           })
         ),
-        dom("em", {}, `Version: ${"987024e"}`),
+        dom("em", {}, `Version: ${"b5d5a3c"}`),
         dom("em", {}, `Last update: ${new Date(lastUpdate).toLocaleString("sv", { timeZoneName: "short" })}`)
       ].map((f) => dom("div", {}, f));
       const storageFields = [
