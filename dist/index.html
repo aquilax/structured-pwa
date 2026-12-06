@@ -171,15 +171,25 @@
         </header>
 
         <form>
-          <fieldset class="config-container"></fieldset>
-          <fieldset class="ar">
-            <span class="compact-status" aria-live="polite"></span>
-            <span class="storage-status" role="status" aria-live="polite"></span>
-            <button type="button" class="button migrate-storage">Copy messages to other storage</button>
-            <button type="button" class="button delete-recent">delete</button>
-            <button type="button" class="button compact-storage">compact</button>
-            <button type="submit" class="button update-record">update</button>
-            <button type="button" class="button sync-now">sync now</button>
+          <fieldset class="sync-section">
+            <legend>Sync</legend>
+            <div class="sync-container"></div>
+            <div class="ar sync-actions">
+              <span class="sync-status" role="status" aria-live="polite"></span>
+              <button type="button" class="button sync-now">sync now</button>
+            </div>
+          </fieldset>
+          <fieldset class="storage-section">
+            <legend>Storage</legend>
+            <div class="storage-container"></div>
+            <div class="ar storage-actions">
+              <span class="compact-status" role="status" aria-live="polite"></span>
+              <span class="storage-status" role="status" aria-live="polite"></span>
+              <button type="button" class="button migrate-storage">Copy messages to other storage</button>
+              <button type="button" class="button delete-recent">delete</button>
+              <button type="button" class="button compact-storage">compact</button>
+              <button type="submit" class="button update-record">update</button>
+            </div>
           </fieldset>
         </form>
         <details>
