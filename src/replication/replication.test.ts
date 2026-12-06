@@ -17,11 +17,11 @@ class MockApi implements ApiService {
     const idx = this.messages.findIndex((m) => m.id === cursor);
     return idx === -1 ? this.messages : this.messages.slice(idx + 1);
   }
-  append(messages: any[]) {
+  async append(messages: any[]) {
     this.messages.push(...messages);
     return { messages: this.messages } as any;
   }
-  add(namespace: string, data: any) {
+  async add(namespace: string, data: any) {
     const id = `${namespace}.node.1`;
     const msg = { id, meta: { ns: namespace, op: "ADD", message_id: "-", ts: Date.now() }, data };
     this.messages.push(msg);
@@ -38,7 +38,13 @@ class MockStorage<T> implements StorageAdapter<T> {
 class MockConfig implements ConfigService {
   private cfg: any;
   constructor(targets: ReplicationTarget[]) {
-    this.cfg = { targets, AutoReplication: false, ReplicationInterval: 0, NodeID: "node" };
+    this.cfg = {
+      targets,
+      AutoReplication: false,
+      ReplicationInterval: 0,
+      NodeID: "node",
+      messageStorageBackend: "localStorage",
+    };
   }
   get() { return this.cfg; }
 }
@@ -93,7 +99,7 @@ test("replication sends payload to each enabled target and updates state", async
   });
 
   // add a message locally
-  api.add("test", { foo: "bar" });
+  await api.add("test", { foo: "bar" });
 
   await replication.replicate();
 
@@ -110,7 +116,7 @@ test("replication sends payload to each enabled target and updates state", async
 
 test("replication starts when the connection comes online", async () => {
   const api = new MockApi();
-  api.add("test", { foo: "bar" });
+  await api.add("test", { foo: "bar" });
   const storage = new MockStorage<any>();
   storage.set({ targets: {} });
   const pubsub = new MockPubSub();
@@ -123,6 +129,7 @@ test("replication starts when the connection comes online", async () => {
         AutoReplication: true,
         ReplicationInterval: 60000,
         NodeID: "node",
+        messageStorageBackend: "localStorage",
       }),
       save: (config: any) => config,
     },
@@ -193,6 +200,7 @@ test("automatic replication does not sync during startup", () => {
         AutoReplication: true,
         ReplicationInterval: 60000,
         NodeID: "node",
+        messageStorageBackend: "localStorage",
       }),
       save: (config: any) => config,
     },
@@ -205,7 +213,7 @@ test("automatic replication does not sync during startup", () => {
 
 test("a failed target keeps its cursor unchanged for the next retry", async () => {
   const api = new MockApi();
-  api.add("test", { foo: "bar" });
+  await api.add("test", { foo: "bar" });
   const storage = new MockStorage<any>();
   storage.set({ targets: {} });
   const fetchMock = global.fetch as vi.Mock;
@@ -233,7 +241,7 @@ test("a failed target keeps its cursor unchanged for the next retry", async () =
 
 test("an empty response cursor cannot reset an advanced target cursor", async () => {
   const api = new MockApi();
-  api.add("test", { foo: "bar" });
+  await api.add("test", { foo: "bar" });
   const storage = new MockStorage<any>();
   storage.set({ targets: {} });
   const fetchMock = global.fetch as vi.Mock;

@@ -1,9 +1,9 @@
-import { PubSubService } from "pubsub";
-import { StorageAdapter } from "storage/localStorage";
-import { EmptyMessageID, Message, MessageData, MessageID, NodeID, newMessageID } from "storage/storage";
+import type { PubSubService } from "pubsub";
+import type { MessageStorage } from "storage/messageStorage";
+import { EmptyMessageID, newMessageID } from "storage/storage";
+import type { Message, MessageData, MessageID, NodeID } from "storage/storage";
 
 export const messagesStorageKey = "STORAGE";
-
 
 export type MessagesState = {
   messages: Message[];
@@ -33,13 +33,13 @@ export interface ApiService {
   getLatestNamespaceData(namespace: Namespace): Promise<Record<string, any> | undefined>;
   getNamespaceConfigNamespaces(): Promise<string[]>;
   getLatestNamespaceConfig(namespace: Namespace): Promise<Record<string, any> | undefined>;
-  add(namespace: Namespace, data: any): MessageID;
-  getLatestAdditions(): Message[];
-  getAllAfter(cursor: MessageID): Message[];
-  append(messages: Message[]): MessagesState;
-  getAllMessages(): Message[];
+  add(namespace: Namespace, data: any): Promise<MessageID>;
+  getLatestAdditions(): Promise<Message[]>;
+  getAllAfter(cursor: MessageID): Promise<Message[]>;
+  append(messages: Message[]): Promise<MessagesState>;
+  getAllMessages(): Promise<Message[]>;
   remove(ids: MessageID[]): Promise<void>;
-  compactStorage(): { removed: number; total: number };
+  compactStorage(): Promise<{ removed: number; total: number }>;
 }
 
 const getSeq = (messages: Message[]) => {
@@ -56,7 +56,7 @@ const getSeq = (messages: Message[]) => {
   return next ? next+1 : messages.length
 }
 
-export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<MessagesState>, pubSubService: PubSubService) => {
+export const apiService = (nodeID: NodeID, messageStorage: MessageStorage, pubSubService: PubSubService) => {
   const sortMessages = (messages: Message[]): Message[] => {
     return [...messages].sort((a, b) => {
       const tsA = a.meta?.ts || 0;
@@ -66,9 +66,9 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
     });
   };
 
-  const add = (namespace: Namespace, data: any): MessageID => {
-    const state = messageStorage.get();
-    const seq = getSeq(state.messages || []);
+  const add = async (namespace: Namespace, data: any): Promise<MessageID> => {
+    const messages = await getAllMessages();
+    const seq = getSeq(messages);
     const messageId = newMessageID(namespace, nodeID, seq);
     const message: Message = {
       id: messageId,
@@ -81,10 +81,7 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
       },
       data: data,
     };
-    messageStorage.set({
-      ...state,
-      messages: sortMessages([...(state.messages || []), message]),
-    });
+    await messageStorage.append([message]);
     pubSubService.emit("add");
     return messageId;
   };
@@ -101,17 +98,16 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
       normalizeMessageData(message.data),
     ]);
 
-  const getAllMessages = (): Message[] => messageStorage.get().messages;
+  const getAllMessages = async (): Promise<Message[]> => sortMessages(await messageStorage.getAll());
 
-  const getLatestAdditions = (): Message[] =>
-    getAllMessages()
+  const getLatestAdditions = async (): Promise<Message[]> =>
+    (await getAllMessages())
       .filter((message) => message.meta?.op === "ADD" && !magicNamespaces.includes(message.meta.ns))
       .sort((a, b) => b.meta.ts - a.meta.ts || b.id.localeCompare(a.id))
       .slice(0, 10);
 
-  const compactStorage = (): { removed: number; total: number } => {
-    const state = messageStorage.get();
-    const messages = state.messages || [];
+  const compactStorage = async (): Promise<{ removed: number; total: number }> => {
+    const messages = await getAllMessages();
     const cutoff = Date.now() - 1000 * 60 * 60 * 24 * 14;
     const olderMessages = messages.filter((m) => m.meta.ts < cutoff);
     const newerMessages = messages.filter((m) => m.meta.ts >= cutoff);
@@ -128,10 +124,7 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
 
     const compactedMessages = sortMessages([...newerMessages, ...compacted.values()]);
 
-    messageStorage.set({
-      ...state,
-      messages: compactedMessages,
-    });
+    await messageStorage.replaceAll(compactedMessages);
 
     return {
       removed: messages.length - compactedMessages.length,
@@ -139,8 +132,8 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
     };
   };
 
-  const getAllAfter = (cursor: MessageID): Message[] => {
-    const all = getAllMessages();
+  const getAllAfter = async (cursor: MessageID): Promise<Message[]> => {
+    const all = await getAllMessages();
     if (!cursor || cursor === EmptyMessageID) {
       return all;
     }
@@ -151,18 +144,9 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
     return all;
   };
 
-  const append = (messages: Message[]): MessagesState => {
-    const state = messageStorage.get();
-    const existingIds = new Set((state.messages || []).map((m) => m.id));
-    const toAdd = messages.filter((m) => !existingIds.has(m.id));
-    if (toAdd.length === 0) {
-      return state;
-    }
-    const newMessages = sortMessages([...(state.messages || []), ...toAdd]);
-    return messageStorage.set({
-      ...state,
-      messages: newMessages,
-    });
+  const append = async (messages: Message[]): Promise<MessagesState> => {
+    await messageStorage.append(messages);
+    return { messages: await getAllMessages() };
   };
 
   const getHomeElements = async (): Promise<HomeElement[]> => {
@@ -181,8 +165,8 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
   };
 
   const getNamespaceData = async (namespace: Namespace): Promise<Array<Record<string, any>>> => {
-    const data = await getAllMessages();
-    return data.filter((m) => m.meta.ns === namespace).map((m) => m.data);
+    const data = sortMessages(await messageStorage.getByNamespace(namespace));
+    return data.map((m) => m.data);
   };
 
   const getLatestNamespaceData = async (namespace: Namespace): Promise<Record<string, any> | undefined> => {
@@ -204,12 +188,7 @@ export const apiService = (nodeID: NodeID, messageStorage: StorageAdapter<Messag
 
   const remove = async (ids: MessageID[]): Promise<void> => {
     if (ids.length === 0) return;
-    const state = messageStorage.get();
-    const idsToRemove = new Set(ids);
-    messageStorage.set({
-      ...state,
-      messages: (state.messages || []).filter((m) => !idsToRemove.has(m.id)),
-    });
+    await messageStorage.remove(ids);
   };
 
   return {

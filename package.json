@@ -20,8 +20,9 @@
   "homepage": "https://github.com/aquilax/structured-pwa#readme",
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.2.9",
     "vitest": "^5.0.0",
-    "workbox-cli": "^7.4.1"
+    "workbox-cli": "^7.3.0"
   },
   "prettier": {
     "printWidth": 120

@@ -1,5 +1,5 @@
-import { ApiService } from "api/api";
-import { Namespace } from "storage/storage";
+import type { ApiService } from "api/api";
+import type { Namespace } from "storage/storage";
 import { dom, getLocaleDateTime, run } from "utils";
 
 type FieldType = "datetime-local" | "number" | "text";
@@ -41,6 +41,7 @@ export const renderNamespace = async ({
   const $fieldset = $clone.querySelector<HTMLElement>("form>fieldset");
   const $thead = $clone.querySelector<HTMLElement>("thead");
   const $tbody = $clone.querySelector<HTMLElement>("tbody");
+  const $status = $clone.querySelector<HTMLElement>(".namespace-status");
   const $heading = $clone.querySelector<HTMLHeadElement>(".heading");
   const $dataLists = $clone.querySelector<HTMLHeadElement>(".data-lists");
   const $closeButton = $clone.querySelector<HTMLHeadElement>(".close-card");
@@ -103,19 +104,26 @@ export const renderNamespace = async ({
     close();
   });
 
-  $form?.addEventListener("submit", (e) => {
+  $form?.addEventListener("submit", async (e) => {
     // add record button
     e.preventDefault();
     if ($form && namespace) {
       const formData = new FormData($form);
       const data = Object.fromEntries(formData);
       console.table(data);
-      api.add(namespace, data);
-      // repopulate table
-      Promise.all([api.getNamespaceConfig(namespace), api.getNamespaceData(namespace)]).then(([namespace, data]) => {
-        const { config } = namespace;
-        render(config, data);
-      });
+      try {
+        await api.add(namespace, data);
+        const [namespaceConfig, namespaceData] = await Promise.all([
+          api.getNamespaceConfig(namespace),
+          api.getNamespaceData(namespace),
+        ]);
+        render(namespaceConfig.config, namespaceData);
+        if ($status) $status.textContent = "";
+      } catch (error) {
+        if ($status) {
+          $status.textContent = `Could not save entry: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
     }
   });
   $tbody?.addEventListener("click", (e) => {
