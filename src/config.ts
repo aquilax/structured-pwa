@@ -1,5 +1,6 @@
-import { StorageAdapter } from "storage/localStorage";
-import { NodeID } from "storage/storage";
+import type { StorageAdapter } from "storage/localStorage";
+import type { MessageStorageBackend } from "storage/messageStorage";
+import type { NodeID } from "storage/storage";
 
 export const configStorageKey = "CONFIG";
 
@@ -20,6 +21,7 @@ export type ConfigState = {
   targets: ReplicationTarget[];
   ReplicationInterval: number;
   AutoReplication: boolean;
+  messageStorageBackend: MessageStorageBackend;
 };
 
 const getNodeID = (): NodeID => `nd-${Math.ceil(new Date().getTime()).toString(36).toUpperCase()}`;
@@ -56,6 +58,7 @@ export const normalizeConfig = (loadedConfig: Partial<ConfigState> & {
       ? loadedConfig.ReplicationInterval
       : 60000,
     AutoReplication: loadedConfig?.AutoReplication === true,
+    messageStorageBackend: loadedConfig?.messageStorageBackend === "indexedDB" ? "indexedDB" : "localStorage",
   };
 };
 
@@ -74,7 +77,9 @@ export const getConfigService = (configStorage: StorageAdapter<ConfigState>) => 
       !(loadedConfig as { APIKey?: string }).APIKey &&
       (loadedConfig as Partial<ConfigState>).NodeID &&
       (loadedConfig as Partial<ConfigState>).ReplicationInterval !== undefined &&
-      (loadedConfig as Partial<ConfigState>).AutoReplication !== undefined
+      (loadedConfig as Partial<ConfigState>).AutoReplication !== undefined &&
+      ((loadedConfig as Partial<ConfigState>).messageStorageBackend === "localStorage" ||
+        (loadedConfig as Partial<ConfigState>).messageStorageBackend === "indexedDB")
     );
     return isNormalized ? config : save(config);
   };

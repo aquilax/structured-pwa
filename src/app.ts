@@ -1,8 +1,9 @@
-import { ApiService } from "api/api";
+import type { ApiService } from "api/api";
 import { renderHome } from "components/home";
-import { ConfigService } from "config";
-import { PubSubService } from "pubsub";
-import { ReplicationService, SyncStatus } from "replication/replication";
+import type { ConfigService } from "config";
+import type { PubSubService } from "pubsub";
+import type { ReplicationService } from "replication/replication";
+import type { MessageStorageManager } from "storage/messageStorage";
 
 export const app = ({
   global,
@@ -10,12 +11,14 @@ export const app = ({
   configService,
   replicationService,
   pubSubService,
+  messageStorageManager,
 }: {
   global: Window;
   api: ApiService;
   configService: ConfigService;
   replicationService: ReplicationService;
   pubSubService: PubSubService;
+  messageStorageManager: MessageStorageManager;
 }) => {
   const $container = global.document.getElementById("container");
   const $syncStatusIcon = global.document.getElementById("sync-status-icon");
@@ -41,5 +44,8 @@ export const app = ({
       $syncStatusIcon.style.display = "none";
     });
   }
-  renderHome({ api, configService, $container, replicationService });
+  void renderHome({ api, configService, $container, replicationService, messageStorageManager }).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    $container.textContent = `Could not load application data: ${message}`;
+  });
 };

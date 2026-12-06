@@ -1,19 +1,22 @@
 import { dom, run } from "utils";
 import { renderNamespace } from "./namespace";
-import { ApiService } from "api/api";
+import type { ApiService } from "api/api";
 import { renderConfig } from "./config";
-import { ConfigService } from "config";
-import { ReplicationService } from "replication/replication";
+import type { ConfigService } from "config";
+import type { ReplicationService } from "replication/replication";
+import type { MessageStorageManager } from "storage/messageStorage";
 
 export const renderHome = async ({
   api,
   replicationService,
   configService,
+  messageStorageManager,
   $container,
 }: {
   api: ApiService;
   replicationService: ReplicationService;
   configService: ConfigService;
+  messageStorageManager: MessageStorageManager;
   $container: HTMLElement;
 }) => {
   const $templateHome = document.getElementById("template-home") as HTMLTemplateElement;
@@ -37,14 +40,18 @@ export const renderHome = async ({
             configService,
             api,
             replicationService,
+            messageStorageManager,
             $container: $container,
           });
         } else {
-          renderNamespace({
+          void renderNamespace({
             name,
             namespace,
             api,
             $container: $container,
+          }).catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            $container.prepend(dom("p", { role: "status" }, `Could not load namespace: ${message}`));
           });
         }
       }

@@ -166,3 +166,42 @@ smallest relevant Vitest and build commands after implementation.
 When adding a new entry highlight the ts field time diff > 1h from now()
 
 ### Plan
+
+
+## Local storage
+
+The current implementation is a thin JSON wrapper around the browser’s `localStorage` in `localStorage.ts`. Its main limitations are:
+
+- **No error handling or validation:** `get()` can throw if stored JSON is malformed; `set()` can throw if serialization fails or the browser denies the write (for example, due to quota limits). Parsed data is trusted without checking its shape.
+- **Whole-value overwrites:** Each `set()` replaces the entire value for a key. There are no transactions or safe read-modify-write operations, so concurrent updates—such as from multiple tabs—can overwrite each other.
+- **Fallback has edge cases:** `get()` uses `parsedValue || def`, so valid stored values like `false`, `0`, or `""` are treated as missing. Also, the default is typed as `Partial<T>` even though the adapter promises a full `T`; it is not merged with stored data.
+- **Limited persistence scope:** Data is tied to this browser profile and site origin; it is not automatically backed up or shared across devices. Browser storage can also be cleared or restricted.
+
+
+- **Sensitive data is not protected:** Values are stored as ordinary site-accessible data, not encrypted. In particular, configuration includes replication API keys in `config.ts`.
+- **Browser-only and synchronous:** It accesses the global `localStorage` directly, so it requires a browser context and can block the main thread while serializing or reading large values.
+- **Cache can become stale:** `withCache` never checks for changes made in another tab or elsewhere. The messages storage is wrapped with this cache in `index.ts`.
+
+
+The adapter also has no built-in removal, migration/versioning, expiration, or cross-tab notification support.
+
+
+### Plan
+
+## Proposed plan
+
+Keep **both backends** available and make the active message-store backend configurable. Store that setting in the existing config in `config.ts`, which is loaded from `localStorage` during startup in `index.ts`. This lets the app read the setting before it opens the selected message store.
+
+1. **Add a backend setting** with `localStorage` as the default, so existing users continue using their current data.
+2. **Implement an IndexedDB message store** alongside the existing localStorage store. Give both the same asynchronous interface: IndexedDB is asynchronous, and a shared interface avoids backend-specific behavior in the app.
+3. **Update message operations and callers** in `api.ts` and related UI/replication code to await storage operations.
+4. **Add explicit, two-way migration** in the settings UI in `components/config.ts`. Changing the active backend only selects it; it does not migrate automatically. Migration merges messages by ID, ignores duplicates, and retains the source data.
+5. **Test compatibility and failure cases:** existing localStorage data remains usable by default; either backend can be selected; migration works in both directions, including duplicate IDs; and failed migrations report errors without deleting source data.
+
+The main trade-off is that making message storage asynchronous touches more call sites than adding IndexedDB alone. That’s necessary to support both backends cleanly.
+
+## Storage backend implementation
+
+- Message storage now supports `localStorage` (the default) and IndexedDB.
+- Select the active backend in Config. Changing it takes effect after the app reloads and does not migrate data automatically.
+- Use the Config copy button to merge messages by ID into the other backend. The source remains intact; select that backend and reload to copy in the reverse direction.

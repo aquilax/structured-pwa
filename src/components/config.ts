@@ -1,6 +1,7 @@
 import { ApiService, magicNamespaces } from "api/api";
-import { ConfigState, ConfigService } from "config";
-import { ReplicationService } from "replication/replication";
+import type { ConfigState, ConfigService } from "config";
+import type { ReplicationService } from "replication/replication";
+import type { MessageStorageManager } from "storage/messageStorage";
 import { dom } from "utils";
 import { renderDeleteRecent } from "./deleteRecent";
 
@@ -10,11 +11,13 @@ export const renderConfig = ({
   configService,
   api,
   replicationService,
+  messageStorageManager,
   $container,
 }: {
   configService: ConfigService;
   api: ApiService;
   replicationService: ReplicationService;
+  messageStorageManager: MessageStorageManager;
   $container: HTMLElement;
 }) => {
   const $templateConfig = document.getElementById("template-config") as HTMLTemplateElement;
@@ -29,6 +32,12 @@ export const renderConfig = ({
   const $closeButton = $clone.querySelector<HTMLHeadElement>(".close-card");
   const $compactButton = $clone.querySelector<HTMLButtonElement>(".compact-storage");
   const $compactStatus = $clone.querySelector<HTMLSpanElement>(".compact-status");
+  const $migrationButton = $clone.querySelector<HTMLButtonElement>(".migrate-storage");
+  const $storageStatus = $clone.querySelector<HTMLSpanElement>(".storage-status");
+  if ($migrationButton) {
+    const destination = messageStorageManager.backend === "localStorage" ? "IndexedDB" : "localStorage";
+    $migrationButton.textContent = `Copy messages to ${destination}`;
+  }
   const $syncNowButton = $clone.querySelector<HTMLHeadElement>(".sync-now");
   const $deleteRecentButton = $clone.querySelector<HTMLButtonElement>(".delete-recent");
 
@@ -61,36 +70,71 @@ export const renderConfig = ({
       ...magicNamespaces,
       ...namespaces.map((namespace) => `${magicNamespaces[1]}.${namespace}`),
     ]);
+  }).catch((error: unknown) => {
+    if ($storageStatus) {
+      $storageStatus.textContent = `Could not load namespaces: ${error instanceof Error ? error.message : String(error)}`;
+    }
   });
 
   $loadRawButton?.addEventListener("click", async () => {
     const selectedNamespace = $namespaceInput?.value.trim();
     if (!selectedNamespace || !$rawMessage) return;
 
-    const [namespace, configNamespace] = selectedNamespace.split(`${magicNamespaces[1]}.`);
-    const data = configNamespace === undefined
-      ? await api.getLatestNamespaceData(selectedNamespace)
-      : await api.getLatestNamespaceConfig(configNamespace);
-    if (data !== undefined) {
-      if ($namespaceInput && configNamespace !== undefined) {
-        $namespaceInput.value = magicNamespaces[1];
+    try {
+      const [namespace, configNamespace] = selectedNamespace.split(`${magicNamespaces[1]}.`);
+      const data = configNamespace === undefined
+        ? await api.getLatestNamespaceData(selectedNamespace)
+        : await api.getLatestNamespaceConfig(configNamespace);
+      if (data !== undefined) {
+        if ($namespaceInput && configNamespace !== undefined) {
+          $namespaceInput.value = magicNamespaces[1];
+        }
+        $rawMessage.value = JSON.stringify(data, null, 2);
       }
-      $rawMessage.value = JSON.stringify(data, null, 2);
+    } catch (error) {
+      if ($storageStatus) {
+        $storageStatus.textContent = `Could not load message: ${error instanceof Error ? error.message : String(error)}`;
+      }
     }
   });
 
   $compactButton?.addEventListener("click", (e) => {
     e.preventDefault();
-    const { removed, total } = api.compactStorage();
-    if ($compactStatus) {
-      $compactStatus.textContent = `Compaction complete. ${removed} duplicate old message${removed === 1 ? "" : "s"} removed. ${total} messages stored.`;
-    }
+    void api.compactStorage().then(({ removed, total }) => {
+      if ($compactStatus) {
+        $compactStatus.textContent = `Compaction complete. ${removed} duplicate old message${removed === 1 ? "" : "s"} removed. ${total} messages stored.`;
+      }
+    }).catch((error: unknown) => {
+      if ($compactStatus) {
+        $compactStatus.textContent = `Could not compact storage: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    });
+  });
+
+  $migrationButton?.addEventListener("click", () => {
+    $migrationButton.disabled = true;
+    if ($storageStatus) $storageStatus.textContent = "Copying messages...";
+    void messageStorageManager.migrateToOther().then(({ added, total }) => {
+      if ($storageStatus) {
+        $storageStatus.textContent = `Copied ${total} messages; ${added} new messages added. Source data was retained.`;
+      }
+    }).catch((error: unknown) => {
+      if ($storageStatus) {
+        $storageStatus.textContent = `Could not copy messages: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }).finally(() => {
+      $migrationButton.disabled = false;
+    });
   });
 
   $syncNowButton?.addEventListener("click", (e) => {
     e.preventDefault();
     replicationService.replicate().then(() => {
       render(configService.get(), replicationService.getLastUpdate());
+    }).catch((error: unknown) => {
+      if ($storageStatus) {
+        $storageStatus.textContent = `Could not sync: ${error instanceof Error ? error.message : String(error)}`;
+      }
     });
   });
 
@@ -106,13 +150,25 @@ export const renderConfig = ({
     const formData = new FormData($form);
     const data = Object.fromEntries(formData);
     console.table(data);
-    const config = configService.save({
-      ...configService.get(),
-      targets: readTargets(),
-      ReplicationInterval: parseInt(data.ReplicationInterval.toString(), 10),
-      AutoReplication: (data.AutoReplication || "false") === "true" ? true : false,
-    });
-    render(config, replicationService.getLastUpdate());
+    try {
+      const currentConfig = configService.get();
+      const config = configService.save({
+        ...currentConfig,
+        targets: readTargets(),
+        ReplicationInterval: parseInt(data.ReplicationInterval.toString(), 10),
+        AutoReplication: (data.AutoReplication || "false") === "true",
+        messageStorageBackend: data.messageStorageBackend === "indexedDB" ? "indexedDB" : "localStorage",
+      });
+      if (config.messageStorageBackend !== messageStorageManager.backend) {
+        window.location.reload();
+        return;
+      }
+      render(config, replicationService.getLastUpdate());
+    } catch (error) {
+      if ($storageStatus) {
+        $storageStatus.textContent = `Could not save settings: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
   });
 
   $formRaw?.addEventListener("submit", (e) => {
@@ -121,9 +177,19 @@ export const renderConfig = ({
     const data = Object.fromEntries(formData);
     console.table(data);
     const { namespace, rawMessage } = data;
-    const message = JSON.parse(rawMessage.toString());
-    if (api && namespace && message) {
-      api.add(namespace.toString(), message);
+    try {
+      const message = JSON.parse(rawMessage.toString());
+      if (api && namespace && message) {
+        void api.add(namespace.toString(), message).catch((error: unknown) => {
+          if ($storageStatus) {
+            $storageStatus.textContent = `Could not add message: ${error instanceof Error ? error.message : String(error)}`;
+          }
+        });
+      }
+    } catch (error) {
+      if ($storageStatus) {
+        $storageStatus.textContent = `Could not parse message: ${error instanceof Error ? error.message : String(error)}`;
+      }
     }
   })
 
@@ -200,6 +266,24 @@ export const renderConfig = ({
       ),
       $addTargetButton,
 
+      dom(
+        "label",
+        {},
+        "Message storage",
+        dom(
+          "select",
+          { name: "messageStorageBackend" },
+          dom("option", {
+            value: "localStorage",
+            ...(config.messageStorageBackend === "localStorage" ? { selected: "selected" } : {}),
+          }, "localStorage"),
+          dom("option", {
+            value: "indexedDB",
+            ...(config.messageStorageBackend === "indexedDB" ? { selected: "selected" } : {}),
+          }, "IndexedDB")
+        )
+      ),
+      dom("em", {}, "Changing the active backend does not copy data. Copy messages before switching if needed."),
       dom(
         "label",
         {},

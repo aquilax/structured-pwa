@@ -1,9 +1,10 @@
-import { ApiService } from "api/api";
-import { ConfigService, ReplicationTarget } from "config";
-import { ConnectionService } from "connection";
-import { PubSubService } from "pubsub";
-import { StorageAdapter } from "storage/localStorage";
-import { EmptyMessageID, Message, MessageID } from "storage/storage";
+import type { ApiService } from "api/api";
+import type { ConfigService, ReplicationTarget } from "config";
+import type { ConnectionService } from "connection";
+import type { PubSubService } from "pubsub";
+import type { StorageAdapter } from "storage/localStorage";
+import { EmptyMessageID } from "storage/storage";
+import type { Message, MessageID } from "storage/storage";
 import { debounce } from "utils";
 
 const debounceTimeout = 60000;
@@ -124,7 +125,7 @@ export const getReplicationService = ({
     const responseBody = parseResponse(await response.json());
     console.log("REPLICATION <<<", target.url, responseBody);
     if (responseBody.messages) {
-      api.append(responseBody.messages);
+      await api.append(responseBody.messages);
     }
     const currentState = loadState();
     const responseCursor = responseBody.cursor && responseBody.cursor !== EmptyMessageID

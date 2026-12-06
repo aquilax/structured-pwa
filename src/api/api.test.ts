@@ -1,19 +1,36 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { apiService, MessagesState } from "./api";
 import { Message } from "storage/storage";
-import { StorageAdapter } from "storage/localStorage";
+import { MessageStorage } from "storage/messageStorage";
 import { PubSubService } from "pubsub";
 
-class MockStorage implements StorageAdapter<MessagesState> {
-  constructor(private state: MessagesState) {}
+class MockStorage implements MessageStorage {
+  constructor(private messages: Message[]) {}
 
-  get() {
-    return this.state;
+  async getAll() {
+    return this.messages;
   }
 
-  set(state: MessagesState) {
-    this.state = state;
-    return state;
+  async getByNamespace(namespace: string) {
+    return this.messages.filter((message) => message.meta.ns === namespace);
+  }
+
+  async append(messages: Message[]) {
+    const ids = new Set(this.messages.map(({ id }) => id));
+    this.messages.push(...messages.filter(({ id }) => {
+      if (ids.has(id)) return false;
+      ids.add(id);
+      return true;
+    }));
+  }
+
+  async replaceAll(messages: Message[]) {
+    this.messages = messages;
+  }
+
+  async remove(ids: string[]) {
+    const idsToRemove = new Set(ids);
+    this.messages = this.messages.filter(({ id }) => !idsToRemove.has(id));
   }
 }
 
@@ -24,7 +41,7 @@ const makeMessage = (id: string, ns: string, op: Message["meta"]["op"], ts: numb
 });
 
 const makeApi = (messages: Message[]) => {
-  const storage = new MockStorage({ messages });
+  const storage = new MockStorage(messages);
   const emit = vi.fn();
   const pubSub: PubSubService = {
     emit,
@@ -42,7 +59,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-test("getLatestAdditions returns the latest ten user additions and excludes internal messages", () => {
+test("getLatestAdditions returns the latest ten user additions and excludes internal messages", async () => {
   const messages = Array.from({ length: 12 }, (_, index) =>
     makeMessage(`item-${index}`, "expenses", "ADD", index)
   );
@@ -53,7 +70,7 @@ test("getLatestAdditions returns the latest ten user additions and excludes inte
   );
   const { api } = makeApi(messages);
 
-  expect(api.getLatestAdditions().map(({ id }) => id)).toEqual([
+  expect((await api.getLatestAdditions()).map(({ id }) => id)).toEqual([
     "item-11",
     "item-10",
     "item-9",
@@ -76,15 +93,24 @@ test("remove deletes the selected local messages and does not trigger replicatio
 
   await api.remove(["expenses.node.1", "expenses.node.2"]);
 
-  expect(storage.get().messages.map(({ id }) => id)).toEqual(["expenses.node.3"]);
+  expect((await storage.getAll()).map(({ id }) => id)).toEqual(["expenses.node.3"]);
   expect(emit).not.toHaveBeenCalled();
+});
+
+test("add persists a message before notifying subscribers", async () => {
+  const { api, storage, emit } = makeApi([]);
+
+  await expect(api.add("expenses", { amount: 1 })).resolves.toBe("expenses.node.0");
+
+  expect((await storage.getAll()).map(({ meta }) => meta.ns)).toEqual(["expenses"]);
+  expect(emit).toHaveBeenCalledWith("add");
 });
 
 test("remove resolves without accessing storage when the ID list is empty", async () => {
   const { api, storage } = makeApi([]);
-  const set = vi.spyOn(storage, "set");
+  const remove = vi.spyOn(storage, "remove");
 
   await expect(api.remove([])).resolves.toBeUndefined();
 
-  expect(set).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
 });
