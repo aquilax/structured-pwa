@@ -28,17 +28,19 @@ export const renderConfig = ({
   const $rawMessage = $clone.querySelector<HTMLTextAreaElement>('textarea[name="rawMessage"]');
   const $magicNamespaces = $clone.querySelector<HTMLDataListElement>("#magic-namespaces");
   const $loadRawButton = $clone.querySelector<HTMLButtonElement>(".load-raw");
-  const $fieldset = $clone.querySelector<HTMLFieldSetElement>("fieldset");
+  const $syncFields = $clone.querySelector<HTMLElement>(".sync-container");
+  const $storageFields = $clone.querySelector<HTMLElement>(".storage-container");
   const $closeButton = $clone.querySelector<HTMLHeadElement>(".close-card");
   const $compactButton = $clone.querySelector<HTMLButtonElement>(".compact-storage");
   const $compactStatus = $clone.querySelector<HTMLSpanElement>(".compact-status");
   const $migrationButton = $clone.querySelector<HTMLButtonElement>(".migrate-storage");
   const $storageStatus = $clone.querySelector<HTMLSpanElement>(".storage-status");
+  const $syncStatus = $clone.querySelector<HTMLSpanElement>(".sync-status");
   if ($migrationButton) {
     const destination = messageStorageManager.backend === "localStorage" ? "IndexedDB" : "localStorage";
     $migrationButton.textContent = `Copy messages to ${destination}`;
   }
-  const $syncNowButton = $clone.querySelector<HTMLHeadElement>(".sync-now");
+  const $syncNowButton = $clone.querySelector<HTMLButtonElement>(".sync-now");
   const $deleteRecentButton = $clone.querySelector<HTMLButtonElement>(".delete-recent");
 
   $deleteRecentButton?.addEventListener("click", () => {
@@ -52,7 +54,7 @@ export const renderConfig = ({
     }
   });
 
-  if (!$fieldset) return;
+  if (!$syncFields || !$storageFields) return;
 
   const setNamespaceOptions = (namespaces: string[]) => {
     $magicNamespaces?.replaceChildren(
@@ -132,13 +134,13 @@ export const renderConfig = ({
     replicationService.replicate().then(() => {
       render(configService.get(), replicationService.getLastUpdate());
     }).catch((error: unknown) => {
-      if ($storageStatus) {
-        $storageStatus.textContent = `Could not sync: ${error instanceof Error ? error.message : String(error)}`;
+      if ($syncStatus) {
+        $syncStatus.textContent = `Could not sync: ${error instanceof Error ? error.message : String(error)}`;
       }
     });
   });
 
-  const readTargets = () => [...$fieldset.querySelectorAll<HTMLElement>(".replication-target")].map((row) => ({
+  const readTargets = () => [...$syncFields.querySelectorAll<HTMLElement>(".replication-target")].map((row) => ({
     id: row.dataset.targetId || `target-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     url: row.querySelector<HTMLInputElement>(".target-url")?.value.trim() || "",
     apiKey: row.querySelector<HTMLInputElement>(".target-api-key")?.value || "",
@@ -247,7 +249,7 @@ export const renderConfig = ({
       render(config, lastUpdate);
     });
 
-    const fields = [
+    const syncFields = [
       dom(
         "label",
         {},
@@ -265,25 +267,6 @@ export const renderConfig = ({
         ...targetRows
       ),
       $addTargetButton,
-
-      dom(
-        "label",
-        {},
-        "Message storage",
-        dom(
-          "select",
-          { name: "messageStorageBackend" },
-          dom("option", {
-            value: "localStorage",
-            ...(config.messageStorageBackend === "localStorage" ? { selected: "selected" } : {}),
-          }, "localStorage"),
-          dom("option", {
-            value: "indexedDB",
-            ...(config.messageStorageBackend === "indexedDB" ? { selected: "selected" } : {}),
-          }, "IndexedDB")
-        )
-      ),
-      dom("em", {}, "Changing the active backend does not copy data. Copy messages before switching if needed."),
       dom(
         "label",
         {},
@@ -309,7 +292,28 @@ export const renderConfig = ({
       dom("em", {}, `Version: ${__GIT_HASH__}`),
       dom("em", {}, `Last update: ${new Date(lastUpdate).toLocaleString("sv", { timeZoneName: "short" })}`),
     ].map((f) => dom("div", {}, f));
-    $fieldset.replaceChildren(...fields);
+    const storageFields = [
+      dom(
+        "label",
+        {},
+        "Message storage",
+        dom(
+          "select",
+          { name: "messageStorageBackend" },
+          dom("option", {
+            value: "localStorage",
+            ...(config.messageStorageBackend === "localStorage" ? { selected: "selected" } : {}),
+          }, "localStorage"),
+          dom("option", {
+            value: "indexedDB",
+            ...(config.messageStorageBackend === "indexedDB" ? { selected: "selected" } : {}),
+          }, "IndexedDB")
+        )
+      ),
+      dom("em", {}, "Changing the active backend does not copy data. Copy messages before switching if needed."),
+    ].map((f) => dom("div", {}, f));
+    $syncFields.replaceChildren(...syncFields);
+    $storageFields.replaceChildren(...storageFields);
   };
   render(configService.get(), replicationService.getLastUpdate());
   $container.prepend($clone);
