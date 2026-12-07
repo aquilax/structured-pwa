@@ -614,7 +614,7 @@
     const $syncStatus = $clone.querySelector(".sync-status");
     if ($migrationButton) {
       const destination = messageStorageManager.backend === "localStorage" ? "IndexedDB" : "localStorage";
-      $migrationButton.textContent = `Copy messages to ${destination}`;
+      $migrationButton.textContent = `Migrate to ${destination}`;
     }
     const $syncNowButton = $clone.querySelector(".sync-now");
     const $deleteRecentButton = $clone.querySelector(".delete-recent");
@@ -846,7 +846,7 @@
             ...config.AutoReplication ? { checked: "checked" } : {}
           })
         ),
-        dom("em", {}, `Version: ${"b5d5a3c"}`),
+        dom("em", {}, `Version: ${"1d01ccb"}`),
         dom("em", {}, `Last update: ${new Date(lastUpdate).toLocaleString("sv", { timeZoneName: "short" })}`)
       ].map((f) => dom("div", {}, f));
       const storageFields = [

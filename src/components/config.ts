@@ -38,7 +38,7 @@ export const renderConfig = ({
   const $syncStatus = $clone.querySelector<HTMLSpanElement>(".sync-status");
   if ($migrationButton) {
     const destination = messageStorageManager.backend === "localStorage" ? "IndexedDB" : "localStorage";
-    $migrationButton.textContent = `Copy messages to ${destination}`;
+    $migrationButton.textContent = `Migrate to ${destination}`;
   }
   const $syncNowButton = $clone.querySelector<HTMLButtonElement>(".sync-now");
   const $deleteRecentButton = $clone.querySelector<HTMLButtonElement>(".delete-recent");
