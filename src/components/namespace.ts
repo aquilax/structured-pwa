@@ -45,6 +45,7 @@ export const renderNamespace = async ({
   const $heading = $clone.querySelector<HTMLHeadElement>(".heading");
   const $dataLists = $clone.querySelector<HTMLHeadElement>(".data-lists");
   const $closeButton = $clone.querySelector<HTMLHeadElement>(".close-card");
+  const listenerController = new AbortController();
 
   if ($heading) {
     $heading.innerText = name;
@@ -81,9 +82,10 @@ export const renderNamespace = async ({
   };
 
   const close = () => {
+    listenerController.abort();
     const card = $closeButton?.closest(".card");
     if (card) {
-      card.remove(); // TODO: proper cleanup
+      card.remove();
     }
   }
 
@@ -92,17 +94,17 @@ export const renderNamespace = async ({
     if (target && target.classList.contains("quick-entry")) {
       onQuickEntry(target.value);
     }
-  });
+  }, { signal: listenerController.signal });
 
   $fieldset.addEventListener("keyup", (e) => {
     if (e.key === "Escape") {
       close();
     }
-  });
+  }, { signal: listenerController.signal });
 
   $closeButton?.addEventListener("click", (e) => {
     close();
-  });
+  }, { signal: listenerController.signal });
 
   $form?.addEventListener("submit", async (e) => {
     // add record button
@@ -125,7 +127,7 @@ export const renderNamespace = async ({
         }
       }
     }
-  });
+  }, { signal: listenerController.signal });
   $tbody?.addEventListener("click", (e) => {
     if (e.target && (e.target as HTMLElement).tagName === 'TD') {
       const textContent = (e.target as HTMLElement).textContent;
@@ -137,7 +139,7 @@ export const renderNamespace = async ({
         }
       })
     }
-  })
+  }, { signal: listenerController.signal })
 
   const getDataListOptions = (name: string, data: any[]) =>
     Array.from(new Set(data.filter((i) => i).map((i) => i[name].trim())));

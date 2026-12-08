@@ -114,3 +114,4 @@ test("remove resolves without accessing storage when the ID list is empty", asyn
 
   expect(remove).not.toHaveBeenCalled();
 });
+

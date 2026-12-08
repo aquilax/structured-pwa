@@ -29,8 +29,9 @@ beforeEach(() => {
 test("IndexedDB stores messages, indexes namespaces, replaces and removes records", async () => {
   const storage = await createIndexedDBMessageStorage(`storage-test-${Math.random()}`);
   await storage.append([message("1"), message("2", "home"), message("1")]);
+  await storage.append([message("2", "other"), message("3"), message("3")]);
 
-  expect((await storage.getAll()).map(({ id }) => id)).toEqual(["1", "2"]);
+  expect((await storage.getAll()).map(({ id }) => id)).toEqual(["1", "2", "3"]);
   expect((await storage.getByNamespace("home")).map(({ id }) => id)).toEqual(["2"]);
 
   await storage.replaceAll([message("3")]);

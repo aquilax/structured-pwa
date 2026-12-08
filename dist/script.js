@@ -223,6 +223,7 @@
     const $heading = $clone.querySelector(".heading");
     const $dataLists = $clone.querySelector(".data-lists");
     const $closeButton = $clone.querySelector(".close-card");
+    const listenerController = new AbortController();
     if ($heading) {
       $heading.innerText = name;
     }
@@ -252,6 +253,7 @@
       }
     };
     const close = () => {
+      listenerController.abort();
       const card = $closeButton?.closest(".card");
       if (card) {
         card.remove();
@@ -262,15 +264,15 @@
       if (target && target.classList.contains("quick-entry")) {
         onQuickEntry(target.value);
       }
-    });
+    }, { signal: listenerController.signal });
     $fieldset.addEventListener("keyup", (e) => {
       if (e.key === "Escape") {
         close();
       }
-    });
+    }, { signal: listenerController.signal });
     $closeButton?.addEventListener("click", (e) => {
       close();
-    });
+    }, { signal: listenerController.signal });
     $form?.addEventListener("submit", async (e) => {
       e.preventDefault();
       if ($form && namespace) {
@@ -291,7 +293,7 @@
           }
         }
       }
-    });
+    }, { signal: listenerController.signal });
     $tbody?.addEventListener("click", (e) => {
       if (e.target && e.target.tagName === "TD") {
         const textContent = e.target.textContent;
@@ -303,7 +305,7 @@
           }
         });
       }
-    });
+    }, { signal: listenerController.signal });
     const getDataListOptions = (name2, data2) => Array.from(new Set(data2.filter((i) => i).map((i) => i[name2].trim())));
     const render = (config2, data2) => {
       const quickEntryFields = config2.filter((c) => !["datetime-local"].includes(c.type)).map((c) => c.name);
@@ -400,14 +402,13 @@
   ];
   var [namespaceHome, namespaceConfig] = magicNamespaces;
   var getSeq = (messages) => {
-    const next = messages.flatMap(({ id }) => {
+    const next = messages.reduce((largest, { id }) => {
       const s = id.split(".").pop();
-      if (s) {
-        return [parseInt(s, 10)];
-      }
-      return [];
-    }).sort((a, b) => a - b).pop();
-    return next ? next + 1 : messages.length;
+      if (!s) return largest;
+      const seq = parseInt(s, 10);
+      return Number.isNaN(seq) ? largest : Math.max(largest, seq);
+    }, -1);
+    return next >= 0 ? next + 1 : messages.length;
   };
   var apiService = (nodeID, messageStorage, pubSubService) => {
     const sortMessages = (messages) => {
@@ -447,7 +448,17 @@
       normalizeMessageData(message.data)
     ]);
     const getAllMessages = async () => sortMessages(await messageStorage.getAll());
-    const getLatestAdditions = async () => (await getAllMessages()).filter((message) => message.meta?.op === "ADD" && !magicNamespaces.includes(message.meta.ns)).sort((a, b) => b.meta.ts - a.meta.ts || b.id.localeCompare(a.id)).slice(0, 10);
+    const getLatestAdditions = async () => {
+      const latest = [];
+      const messages = await getAllMessages();
+      for (let i = messages.length - 1; i >= 0 && latest.length < 10; i--) {
+        const message = messages[i];
+        if (message.meta?.op === "ADD" && !magicNamespaces.includes(message.meta.ns)) {
+          latest.push(message);
+        }
+      }
+      return latest;
+    };
     const compactStorage = async () => {
       const messages = await getAllMessages();
       const cutoff = Date.now() - 1e3 * 60 * 60 * 24 * 14;
@@ -618,15 +629,17 @@
     }
     const $syncNowButton = $clone.querySelector(".sync-now");
     const $deleteRecentButton = $clone.querySelector(".delete-recent");
+    const listenerController = new AbortController();
     $deleteRecentButton?.addEventListener("click", () => {
       renderDeleteRecent({ api, $container });
-    });
+    }, { signal: listenerController.signal });
     $closeButton?.addEventListener("click", (e) => {
+      listenerController.abort();
       const card = $closeButton?.closest(".card");
       if (card) {
         card.remove();
       }
-    });
+    }, { signal: listenerController.signal });
     if (!$syncFields || !$storageFields) return;
     const setNamespaceOptions = (namespaces) => {
       $magicNamespaces?.replaceChildren(
@@ -665,7 +678,7 @@
           $storageStatus.textContent = `Could not load message: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
-    });
+    }, { signal: listenerController.signal });
     $compactButton?.addEventListener("click", (e) => {
       e.preventDefault();
       void api.compactStorage().then(({ removed, total }) => {
@@ -677,7 +690,7 @@
           $compactStatus.textContent = `Could not compact storage: ${error instanceof Error ? error.message : String(error)}`;
         }
       });
-    });
+    }, { signal: listenerController.signal });
     $migrationButton?.addEventListener("click", () => {
       $migrationButton.disabled = true;
       if ($storageStatus) $storageStatus.textContent = "Copying messages...";
@@ -692,7 +705,7 @@
       }).finally(() => {
         $migrationButton.disabled = false;
       });
-    });
+    }, { signal: listenerController.signal });
     $syncNowButton?.addEventListener("click", (e) => {
       e.preventDefault();
       replicationService.replicate().then(() => {
@@ -702,7 +715,7 @@
           $syncStatus.textContent = `Could not sync: ${error instanceof Error ? error.message : String(error)}`;
         }
       });
-    });
+    }, { signal: listenerController.signal });
     const readTargets = () => [...$syncFields.querySelectorAll(".replication-target")].map((row) => ({
       id: row.dataset.targetId || `target-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       url: row.querySelector(".target-url")?.value.trim() || "",
@@ -733,7 +746,7 @@
           $storageStatus.textContent = `Could not save settings: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
-    });
+    }, { signal: listenerController.signal });
     $formRaw?.addEventListener("submit", (e) => {
       e.preventDefault();
       const formData = new FormData($formRaw);
@@ -754,7 +767,7 @@
           $storageStatus.textContent = `Could not parse message: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
-    });
+    }, { signal: listenerController.signal });
     const render = (config, lastUpdate) => {
       const targetRows = config.targets.map((target) => {
         const $row = dom(
@@ -794,7 +807,7 @@
         );
         $row.querySelector(".remove-target")?.addEventListener("click", () => {
           $row.remove();
-        });
+        }, { signal: listenerController.signal });
         return $row;
       });
       const $addTargetButton = dom("button", { type: "button", class: "add-target" }, "add target");
@@ -807,7 +820,7 @@
         };
         config.targets = [...readTargets(), target];
         render(config, lastUpdate);
-      });
+      }, { signal: listenerController.signal });
       const syncFields = [
         dom(
           "label",
@@ -846,7 +859,7 @@
             ...config.AutoReplication ? { checked: "checked" } : {}
           })
         ),
-        dom("em", {}, `Version: ${"1d01ccb"}`),
+        dom("em", {}, `Version: ${"2c53331"}`),
         dom("em", {}, `Last update: ${new Date(lastUpdate).toLocaleString("sv", { timeZoneName: "short" })}`)
       ].map((f) => dom("div", {}, f));
       const storageFields = [
@@ -1102,18 +1115,19 @@
       return withStore(
         "readwrite",
         (store) => new Promise((resolve, reject) => {
-          const request = store.getAllKeys();
-          request.onerror = () => reject(request.error || new Error("Could not read IndexedDB message keys"));
-          request.onsuccess = () => {
-            const existingIds = new Set(request.result.map(String));
-            for (const message of messages) {
-              if (!existingIds.has(message.id)) {
+          const messagesById = new Map(messages.map((message) => [message.id, message]));
+          let pending = messagesById.size;
+          for (const message of messagesById.values()) {
+            const request = store.get(message.id);
+            request.onerror = () => reject(request.error || new Error("Could not check IndexedDB message ID"));
+            request.onsuccess = () => {
+              if (request.result === void 0) {
                 store.add(message);
-                existingIds.add(message.id);
               }
-            }
-            resolve();
-          };
+              pending -= 1;
+              if (pending === 0) resolve();
+            };
+          }
         })
       );
     };
@@ -1140,6 +1154,46 @@
   };
 
   // src/storage/messageStorage.ts
+  var createCachedMessageStorage = (storage) => {
+    let allMessagesCache;
+    const namespaceCaches = /* @__PURE__ */ new Map();
+    const invalidateAll = () => {
+      allMessagesCache = void 0;
+      namespaceCaches.clear();
+    };
+    const getAll = () => {
+      if (!allMessagesCache) {
+        allMessagesCache = storage.getAll().catch((error) => {
+          allMessagesCache = void 0;
+          throw error;
+        });
+      }
+      return allMessagesCache;
+    };
+    const getByNamespace = (namespace) => {
+      const cached = namespaceCaches.get(namespace);
+      if (cached) return cached;
+      const result = storage.getByNamespace(namespace).catch((error) => {
+        namespaceCaches.delete(namespace);
+        throw error;
+      });
+      namespaceCaches.set(namespace, result);
+      return result;
+    };
+    const append = async (messages) => {
+      await storage.append(messages);
+      invalidateAll();
+    };
+    const replaceAll = async (messages) => {
+      await storage.replaceAll(messages);
+      invalidateAll();
+    };
+    const remove = async (ids) => {
+      await storage.remove(ids);
+      invalidateAll();
+    };
+    return { getAll, getByNamespace, append, replaceAll, remove };
+  };
   var createLocalStorageMessageStorage = (adapter) => {
     const getState = () => {
       const state = adapter.get();
@@ -1252,7 +1306,8 @@
       config.messageStorageBackend,
       messagesStorageAdapter
     );
-    const api = apiService(config.NodeID, messageStorageManager.storage, pubSubService);
+    const cachedMessageStorage = createCachedMessageStorage(messageStorageManager.storage);
+    const api = apiService(config.NodeID, cachedMessageStorage, pubSubService);
     const replicationService = getReplicationService({ api, configService, replicationStorage, connectionService, pubSubService });
     app({ global: window, api, configService, replicationService, pubSubService, messageStorageManager });
   };
