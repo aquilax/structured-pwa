@@ -223,6 +223,7 @@
     const $heading = $clone.querySelector(".heading");
     const $dataLists = $clone.querySelector(".data-lists");
     const $closeButton = $clone.querySelector(".close-card");
+    const listenerController = new AbortController();
     if ($heading) {
       $heading.innerText = name;
     }
@@ -252,6 +253,7 @@
       }
     };
     const close = () => {
+      listenerController.abort();
       const card = $closeButton?.closest(".card");
       if (card) {
         card.remove();
@@ -262,15 +264,15 @@
       if (target && target.classList.contains("quick-entry")) {
         onQuickEntry(target.value);
       }
-    });
+    }, { signal: listenerController.signal });
     $fieldset.addEventListener("keyup", (e) => {
       if (e.key === "Escape") {
         close();
       }
-    });
+    }, { signal: listenerController.signal });
     $closeButton?.addEventListener("click", (e) => {
       close();
-    });
+    }, { signal: listenerController.signal });
     $form?.addEventListener("submit", async (e) => {
       e.preventDefault();
       if ($form && namespace) {
@@ -291,7 +293,7 @@
           }
         }
       }
-    });
+    }, { signal: listenerController.signal });
     $tbody?.addEventListener("click", (e) => {
       if (e.target && e.target.tagName === "TD") {
         const textContent = e.target.textContent;
@@ -303,7 +305,7 @@
           }
         });
       }
-    });
+    }, { signal: listenerController.signal });
     const getDataListOptions = (name2, data2) => Array.from(new Set(data2.filter((i) => i).map((i) => i[name2].trim())));
     const render = (config2, data2) => {
       const quickEntryFields = config2.filter((c) => !["datetime-local"].includes(c.type)).map((c) => c.name);
@@ -627,15 +629,17 @@
     }
     const $syncNowButton = $clone.querySelector(".sync-now");
     const $deleteRecentButton = $clone.querySelector(".delete-recent");
+    const listenerController = new AbortController();
     $deleteRecentButton?.addEventListener("click", () => {
       renderDeleteRecent({ api, $container });
-    });
+    }, { signal: listenerController.signal });
     $closeButton?.addEventListener("click", (e) => {
+      listenerController.abort();
       const card = $closeButton?.closest(".card");
       if (card) {
         card.remove();
       }
-    });
+    }, { signal: listenerController.signal });
     if (!$syncFields || !$storageFields) return;
     const setNamespaceOptions = (namespaces) => {
       $magicNamespaces?.replaceChildren(
@@ -674,7 +678,7 @@
           $storageStatus.textContent = `Could not load message: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
-    });
+    }, { signal: listenerController.signal });
     $compactButton?.addEventListener("click", (e) => {
       e.preventDefault();
       void api.compactStorage().then(({ removed, total }) => {
@@ -686,7 +690,7 @@
           $compactStatus.textContent = `Could not compact storage: ${error instanceof Error ? error.message : String(error)}`;
         }
       });
-    });
+    }, { signal: listenerController.signal });
     $migrationButton?.addEventListener("click", () => {
       $migrationButton.disabled = true;
       if ($storageStatus) $storageStatus.textContent = "Copying messages...";
@@ -701,7 +705,7 @@
       }).finally(() => {
         $migrationButton.disabled = false;
       });
-    });
+    }, { signal: listenerController.signal });
     $syncNowButton?.addEventListener("click", (e) => {
       e.preventDefault();
       replicationService.replicate().then(() => {
@@ -711,7 +715,7 @@
           $syncStatus.textContent = `Could not sync: ${error instanceof Error ? error.message : String(error)}`;
         }
       });
-    });
+    }, { signal: listenerController.signal });
     const readTargets = () => [...$syncFields.querySelectorAll(".replication-target")].map((row) => ({
       id: row.dataset.targetId || `target-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       url: row.querySelector(".target-url")?.value.trim() || "",
@@ -742,7 +746,7 @@
           $storageStatus.textContent = `Could not save settings: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
-    });
+    }, { signal: listenerController.signal });
     $formRaw?.addEventListener("submit", (e) => {
       e.preventDefault();
       const formData = new FormData($formRaw);
@@ -763,7 +767,7 @@
           $storageStatus.textContent = `Could not parse message: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
-    });
+    }, { signal: listenerController.signal });
     const render = (config, lastUpdate) => {
       const targetRows = config.targets.map((target) => {
         const $row = dom(
@@ -803,7 +807,7 @@
         );
         $row.querySelector(".remove-target")?.addEventListener("click", () => {
           $row.remove();
-        });
+        }, { signal: listenerController.signal });
         return $row;
       });
       const $addTargetButton = dom("button", { type: "button", class: "add-target" }, "add target");
@@ -816,7 +820,7 @@
         };
         config.targets = [...readTargets(), target];
         render(config, lastUpdate);
-      });
+      }, { signal: listenerController.signal });
       const syncFields = [
         dom(
           "label",
@@ -855,7 +859,7 @@
             ...config.AutoReplication ? { checked: "checked" } : {}
           })
         ),
-        dom("em", {}, `Version: ${"b7d9d7b"}`),
+        dom("em", {}, `Version: ${"2c53331"}`),
         dom("em", {}, `Last update: ${new Date(lastUpdate).toLocaleString("sv", { timeZoneName: "short" })}`)
       ].map((f) => dom("div", {}, f));
       const storageFields = [
@@ -1111,18 +1115,19 @@
       return withStore(
         "readwrite",
         (store) => new Promise((resolve, reject) => {
-          const request = store.getAllKeys();
-          request.onerror = () => reject(request.error || new Error("Could not read IndexedDB message keys"));
-          request.onsuccess = () => {
-            const existingIds = new Set(request.result.map(String));
-            for (const message of messages) {
-              if (!existingIds.has(message.id)) {
+          const messagesById = new Map(messages.map((message) => [message.id, message]));
+          let pending = messagesById.size;
+          for (const message of messagesById.values()) {
+            const request = store.get(message.id);
+            request.onerror = () => reject(request.error || new Error("Could not check IndexedDB message ID"));
+            request.onsuccess = () => {
+              if (request.result === void 0) {
                 store.add(message);
-                existingIds.add(message.id);
               }
-            }
-            resolve();
-          };
+              pending -= 1;
+              if (pending === 0) resolve();
+            };
+          }
         })
       );
     };
