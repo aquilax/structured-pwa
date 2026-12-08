@@ -42,17 +42,19 @@ export const renderConfig = ({
   }
   const $syncNowButton = $clone.querySelector<HTMLButtonElement>(".sync-now");
   const $deleteRecentButton = $clone.querySelector<HTMLButtonElement>(".delete-recent");
+  const listenerController = new AbortController();
 
   $deleteRecentButton?.addEventListener("click", () => {
     renderDeleteRecent({ api, $container });
-  });
+  }, { signal: listenerController.signal });
 
   $closeButton?.addEventListener("click", (e) => {
+    listenerController.abort();
     const card = $closeButton?.closest(".card");
     if (card) {
-      card.remove(); // TODO: proper cleanup
+      card.remove();
     }
-  });
+  }, { signal: listenerController.signal });
 
   if (!$syncFields || !$storageFields) return;
 
@@ -98,7 +100,7 @@ export const renderConfig = ({
         $storageStatus.textContent = `Could not load message: ${error instanceof Error ? error.message : String(error)}`;
       }
     }
-  });
+  }, { signal: listenerController.signal });
 
   $compactButton?.addEventListener("click", (e) => {
     e.preventDefault();
@@ -111,7 +113,7 @@ export const renderConfig = ({
         $compactStatus.textContent = `Could not compact storage: ${error instanceof Error ? error.message : String(error)}`;
       }
     });
-  });
+  }, { signal: listenerController.signal });
 
   $migrationButton?.addEventListener("click", () => {
     $migrationButton.disabled = true;
@@ -127,7 +129,7 @@ export const renderConfig = ({
     }).finally(() => {
       $migrationButton.disabled = false;
     });
-  });
+  }, { signal: listenerController.signal });
 
   $syncNowButton?.addEventListener("click", (e) => {
     e.preventDefault();
@@ -138,7 +140,7 @@ export const renderConfig = ({
         $syncStatus.textContent = `Could not sync: ${error instanceof Error ? error.message : String(error)}`;
       }
     });
-  });
+  }, { signal: listenerController.signal });
 
   const readTargets = () => [...$syncFields.querySelectorAll<HTMLElement>(".replication-target")].map((row) => ({
     id: row.dataset.targetId || `target-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -171,7 +173,7 @@ export const renderConfig = ({
         $storageStatus.textContent = `Could not save settings: ${error instanceof Error ? error.message : String(error)}`;
       }
     }
-  });
+  }, { signal: listenerController.signal });
 
   $formRaw?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -193,7 +195,7 @@ export const renderConfig = ({
         $storageStatus.textContent = `Could not parse message: ${error instanceof Error ? error.message : String(error)}`;
       }
     }
-  })
+  }, { signal: listenerController.signal })
 
   const render = (config: ConfigState, lastUpdate: number) => {
     const targetRows = config.targets.map((target) => {
@@ -234,7 +236,7 @@ export const renderConfig = ({
       );
       $row.querySelector<HTMLButtonElement>(".remove-target")?.addEventListener("click", () => {
         $row.remove();
-      });
+      }, { signal: listenerController.signal });
       return $row;
     });
     const $addTargetButton = dom("button", { type: "button", class: "add-target" }, "add target");
@@ -247,7 +249,7 @@ export const renderConfig = ({
       };
       config.targets = [...readTargets(), target];
       render(config, lastUpdate);
-    });
+    }, { signal: listenerController.signal });
 
     const syncFields = [
       dom(
