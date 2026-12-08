@@ -69,18 +69,20 @@ export const createIndexedDBMessageStorage = (
     if (messages.length === 0) return Promise.resolve();
     return withStore("readwrite", (store) =>
       new Promise<void>((resolve, reject) => {
-        const request = store.getAllKeys();
-        request.onerror = () => reject(request.error || new Error("Could not read IndexedDB message keys"));
-        request.onsuccess = () => {
-          const existingIds = new Set(request.result.map(String));
-          for (const message of messages) {
-            if (!existingIds.has(message.id)) {
+        const messagesById = new Map(messages.map((message) => [message.id, message]));
+        let pending = messagesById.size;
+
+        for (const message of messagesById.values()) {
+          const request = store.get(message.id);
+          request.onerror = () => reject(request.error || new Error("Could not check IndexedDB message ID"));
+          request.onsuccess = () => {
+            if (request.result === undefined) {
               store.add(message);
-              existingIds.add(message.id);
             }
+            pending -= 1;
+            if (pending === 0) resolve();
           }
-          resolve();
-        };
+        }
       })
     );
   };
