@@ -23,6 +23,55 @@ export type MessageStorageManager = {
   migrateToOther(): Promise<MessageStorageMigrationResult>;
 };
 
+export const createCachedMessageStorage = (storage: MessageStorage): MessageStorage => {
+  let allMessagesCache: Promise<Message[]> | undefined;
+  const namespaceCaches = new Map<Namespace, Promise<Message[]>>();
+
+  const invalidateAll = () => {
+    allMessagesCache = undefined;
+    namespaceCaches.clear();
+  };
+
+  const getAll = () => {
+    if (!allMessagesCache) {
+      allMessagesCache = storage.getAll().catch((error) => {
+        allMessagesCache = undefined;
+        throw error;
+      });
+    }
+    return allMessagesCache;
+  };
+
+  const getByNamespace = (namespace: Namespace) => {
+    const cached = namespaceCaches.get(namespace);
+    if (cached) return cached;
+
+    const result = storage.getByNamespace(namespace).catch((error) => {
+      namespaceCaches.delete(namespace);
+      throw error;
+    });
+    namespaceCaches.set(namespace, result);
+    return result;
+  };
+
+  const append = async (messages: Message[]) => {
+    await storage.append(messages);
+    invalidateAll();
+  };
+
+  const replaceAll = async (messages: Message[]) => {
+    await storage.replaceAll(messages);
+    invalidateAll();
+  };
+
+  const remove = async (ids: string[]) => {
+    await storage.remove(ids);
+    invalidateAll();
+  };
+
+  return { getAll, getByNamespace, append, replaceAll, remove };
+};
+
 export const createLocalStorageMessageStorage = (
   adapter: StorageAdapter<{ messages: Message[] }>
 ): MessageStorage => {

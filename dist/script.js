@@ -400,14 +400,13 @@
   ];
   var [namespaceHome, namespaceConfig] = magicNamespaces;
   var getSeq = (messages) => {
-    const next = messages.flatMap(({ id }) => {
+    const next = messages.reduce((largest, { id }) => {
       const s = id.split(".").pop();
-      if (s) {
-        return [parseInt(s, 10)];
-      }
-      return [];
-    }).sort((a, b) => a - b).pop();
-    return next ? next + 1 : messages.length;
+      if (!s) return largest;
+      const seq = parseInt(s, 10);
+      return Number.isNaN(seq) ? largest : Math.max(largest, seq);
+    }, -1);
+    return next >= 0 ? next + 1 : messages.length;
   };
   var apiService = (nodeID, messageStorage, pubSubService) => {
     const sortMessages = (messages) => {
@@ -447,7 +446,17 @@
       normalizeMessageData(message.data)
     ]);
     const getAllMessages = async () => sortMessages(await messageStorage.getAll());
-    const getLatestAdditions = async () => (await getAllMessages()).filter((message) => message.meta?.op === "ADD" && !magicNamespaces.includes(message.meta.ns)).sort((a, b) => b.meta.ts - a.meta.ts || b.id.localeCompare(a.id)).slice(0, 10);
+    const getLatestAdditions = async () => {
+      const latest = [];
+      const messages = await getAllMessages();
+      for (let i = messages.length - 1; i >= 0 && latest.length < 10; i--) {
+        const message = messages[i];
+        if (message.meta?.op === "ADD" && !magicNamespaces.includes(message.meta.ns)) {
+          latest.push(message);
+        }
+      }
+      return latest;
+    };
     const compactStorage = async () => {
       const messages = await getAllMessages();
       const cutoff = Date.now() - 1e3 * 60 * 60 * 24 * 14;
@@ -846,7 +855,7 @@
             ...config.AutoReplication ? { checked: "checked" } : {}
           })
         ),
-        dom("em", {}, `Version: ${"1d01ccb"}`),
+        dom("em", {}, `Version: ${"b7d9d7b"}`),
         dom("em", {}, `Last update: ${new Date(lastUpdate).toLocaleString("sv", { timeZoneName: "short" })}`)
       ].map((f) => dom("div", {}, f));
       const storageFields = [
@@ -1140,6 +1149,46 @@
   };
 
   // src/storage/messageStorage.ts
+  var createCachedMessageStorage = (storage) => {
+    let allMessagesCache;
+    const namespaceCaches = /* @__PURE__ */ new Map();
+    const invalidateAll = () => {
+      allMessagesCache = void 0;
+      namespaceCaches.clear();
+    };
+    const getAll = () => {
+      if (!allMessagesCache) {
+        allMessagesCache = storage.getAll().catch((error) => {
+          allMessagesCache = void 0;
+          throw error;
+        });
+      }
+      return allMessagesCache;
+    };
+    const getByNamespace = (namespace) => {
+      const cached = namespaceCaches.get(namespace);
+      if (cached) return cached;
+      const result = storage.getByNamespace(namespace).catch((error) => {
+        namespaceCaches.delete(namespace);
+        throw error;
+      });
+      namespaceCaches.set(namespace, result);
+      return result;
+    };
+    const append = async (messages) => {
+      await storage.append(messages);
+      invalidateAll();
+    };
+    const replaceAll = async (messages) => {
+      await storage.replaceAll(messages);
+      invalidateAll();
+    };
+    const remove = async (ids) => {
+      await storage.remove(ids);
+      invalidateAll();
+    };
+    return { getAll, getByNamespace, append, replaceAll, remove };
+  };
   var createLocalStorageMessageStorage = (adapter) => {
     const getState = () => {
       const state = adapter.get();
@@ -1252,7 +1301,8 @@
       config.messageStorageBackend,
       messagesStorageAdapter
     );
-    const api = apiService(config.NodeID, messageStorageManager.storage, pubSubService);
+    const cachedMessageStorage = createCachedMessageStorage(messageStorageManager.storage);
+    const api = apiService(config.NodeID, cachedMessageStorage, pubSubService);
     const replicationService = getReplicationService({ api, configService, replicationStorage, connectionService, pubSubService });
     app({ global: window, api, configService, replicationService, pubSubService, messageStorageManager });
   };

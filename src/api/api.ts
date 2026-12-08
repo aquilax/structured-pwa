@@ -43,17 +43,14 @@ export interface ApiService {
 }
 
 const getSeq = (messages: Message[]) => {
-  const next = messages.flatMap(({id}) => {
+  const next = messages.reduce((largest, {id}) => {
     const s = id.split(".").pop()
-    if (s) {
-      return [parseInt(s, 10)];
-    }
-    return [];
-  })
-    .sort((a, b) => a - b)
-    .pop();
+    if (!s) return largest;
+    const seq = parseInt(s, 10);
+    return Number.isNaN(seq) ? largest : Math.max(largest, seq);
+  }, -1);
 
-  return next ? next+1 : messages.length
+  return next >= 0 ? next + 1 : messages.length
 }
 
 export const apiService = (nodeID: NodeID, messageStorage: MessageStorage, pubSubService: PubSubService) => {
@@ -98,13 +95,20 @@ export const apiService = (nodeID: NodeID, messageStorage: MessageStorage, pubSu
       normalizeMessageData(message.data),
     ]);
 
-  const getAllMessages = async (): Promise<Message[]> => sortMessages(await messageStorage.getAll());
+  const getAllMessages = async (): Promise<Message[]> =>
+    sortMessages(await messageStorage.getAll());
 
-  const getLatestAdditions = async (): Promise<Message[]> =>
-    (await getAllMessages())
-      .filter((message) => message.meta?.op === "ADD" && !magicNamespaces.includes(message.meta.ns))
-      .sort((a, b) => b.meta.ts - a.meta.ts || b.id.localeCompare(a.id))
-      .slice(0, 10);
+  const getLatestAdditions = async (): Promise<Message[]> => {
+    const latest: Message[] = [];
+    const messages = await getAllMessages();
+    for (let i = messages.length - 1; i >= 0 && latest.length < 10; i--) {
+      const message = messages[i];
+      if (message.meta?.op === "ADD" && !magicNamespaces.includes(message.meta.ns)) {
+        latest.push(message);
+      }
+    }
+    return latest;
+  };
 
   const compactStorage = async (): Promise<{ removed: number; total: number }> => {
     const messages = await getAllMessages();

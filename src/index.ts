@@ -7,7 +7,7 @@ import {
 import { app } from "./app";
 import { ConfigState, configStorageKey, getConfigService } from "config";
 import { localStorageAdapter, withCache } from "storage/localStorage";
-import { createMessageStorageManager } from "storage/messageStorage";
+import { createCachedMessageStorage, createMessageStorageManager } from "storage/messageStorage";
 import { MessagesState, apiService, defaultMessagesState, messagesStorageKey } from "api/api";
 import { getPubSubService } from "pubsub";
 import { getConnectionService } from "connection";
@@ -33,7 +33,8 @@ const start = async () => {
     config.messageStorageBackend,
     messagesStorageAdapter
   );
-  const api = apiService(config.NodeID, messageStorageManager.storage, pubSubService);
+  const cachedMessageStorage = createCachedMessageStorage(messageStorageManager.storage);
+  const api = apiService(config.NodeID, cachedMessageStorage, pubSubService);
   const replicationService = getReplicationService({ api, configService, replicationStorage, connectionService, pubSubService});
 
   app({ global: window, api, configService, replicationService, pubSubService, messageStorageManager });

@@ -1,6 +1,6 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { Message } from "./storage";
-import { MessageStorage, migrateMessageStorage } from "./messageStorage";
+import { createCachedMessageStorage, MessageStorage, migrateMessageStorage } from "./messageStorage";
 
 const message = (id: string): Message => ({
   id,
@@ -56,4 +56,26 @@ test("migration reports destination write failures without changing source", asy
 
   await expect(migrateMessageStorage(source, destination)).rejects.toThrow("storage unavailable");
   expect((await source.getAll()).map(({ id }) => id)).toEqual(["1"]);
+});
+
+test("cached storage reuses reads and invalidates them after append", async () => {
+  const storage = new MockStorage([message("1")]);
+  const getAll = vi.spyOn(storage, "getAll");
+  const getByNamespace = vi.spyOn(storage, "getByNamespace");
+  const cached = createCachedMessageStorage(storage);
+
+  await cached.getAll();
+  await cached.getAll();
+  await cached.getByNamespace("expenses");
+  await cached.getByNamespace("expenses");
+
+  expect(getAll).toHaveBeenCalledTimes(1);
+  expect(getByNamespace).toHaveBeenCalledTimes(1);
+
+  await cached.append([message("2")]);
+  await cached.getAll();
+  await cached.getByNamespace("expenses");
+
+  expect(getAll).toHaveBeenCalledTimes(2);
+  expect(getByNamespace).toHaveBeenCalledTimes(2);
 });
